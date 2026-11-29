@@ -1,0 +1,40 @@
+Trained 2026-11-29 06:14 on 75 clips: {'humming': 18, 'singing': 18, 'speech': 19, 'noise': 20}
+
+5-fold cross-validated accuracy (each clip predicted by a model that didn't train on it):
+  random forest:      90.7%   (music vs. not-music: 94.7%)
+  hand-tuned rules:   90.7%   (music vs. not-music: 96.0%)
+
+Random forest confusion matrix (rows = what you actually did):
+         predicted ->
+           humming  singing   speech    noise
+humming         17        0        0        1
+singing          0       16        2        0
+speech           1        0       17        1
+noise            0        0        2       18
+
+Hand-tuned rules confusion matrix:
+         predicted ->
+           humming  singing   speech    noise
+humming         17        0        1        0
+singing          2       15        1        0
+speech           0        1       18        0
+noise            0        0        2       18
+
+Most important features:
+  mfcc2_std        0.068
+  note_coverage    0.067
+  voiced_ratio     0.067
+  pitch_median_hz  0.064
+  mfcc8_std        0.064
+  mfcc5_std        0.064
+  mfcc10_mean      0.063
+  mfcc3_std        0.062
+
+Misclassified by the forest (file: actual -> predicted):
+  esp32-room_1795930797193.wav: humming -> noise
+  esp32-room_1795930963144.wav: singing -> speech
+  esp32-room_1795930985822.wav: singing -> speech
+  esp32-room_1795931093893.wav: speech -> noise
+  esp32-room_1795931155415.wav: speech -> humming
+  esp32-room_1795931276663.wav: noise -> speech
+  esp32-room_1795931480126.wav: noise -> speech

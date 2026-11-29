@@ -1,0 +1,556 @@
+{
+  "title": "Hum Tracker",
+  "uid": "hum-tracker",
+  "schemaVersion": 27,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "tags": [
+    "ee250",
+    "iot"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Minutes humming",
+      "type": "stat",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"active_s\")/60 FROM \"hum_events\" WHERE \"kind\"='humming' AND $timeFilter",
+          "resultFormat": "time_series",
+          "alias": ""
+        }
+      ],
+      "description": "",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Minutes singing",
+      "type": "stat",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"active_s\")/60 FROM \"hum_events\" WHERE \"kind\"='singing' AND $timeFilter",
+          "resultFormat": "time_series",
+          "alias": ""
+        }
+      ],
+      "description": "",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Sessions",
+      "type": "stat",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT count(\"duration_s\") FROM \"hum_sessions\" WHERE $timeFilter",
+          "resultFormat": "time_series",
+          "alias": ""
+        }
+      ],
+      "description": "",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Talking / noise clips ignored",
+      "type": "stat",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT count(\"active_s\") FROM \"hum_events\" WHERE (\"kind\"='speech' OR \"kind\"='noise') AND $timeFilter",
+          "resultFormat": "time_series",
+          "alias": ""
+        }
+      ],
+      "description": "",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "auto",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Live microphone level (dBFS)",
+      "type": "graph",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT mean(\"rms_db\") FROM \"hum_level\" WHERE $timeFilter GROUP BY time($__interval), \"device\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "level $tag_device"
+        },
+        {
+          "refId": "B",
+          "rawQuery": true,
+          "query": "SELECT mean(\"noise_db\") FROM \"hum_level\" WHERE $timeFilter GROUP BY time($__interval), \"device\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "noise floor $tag_device"
+        }
+      ],
+      "description": "Sent by each ESP32 every 2 s. A clip starts when the level is ~10 dB above the noise floor and the sound is voice-band dominated.",
+      "bars": false,
+      "lines": true,
+      "linewidth": 2,
+      "fill": 1,
+      "points": false,
+      "stack": false,
+      "legend": {
+        "show": true
+      },
+      "nullPointMode": "null",
+      "tooltip": {
+        "shared": true,
+        "sort": 0,
+        "value_type": "individual"
+      },
+      "xaxis": {
+        "mode": "time",
+        "show": true
+      },
+      "yaxes": [
+        {
+          "format": "dB",
+          "show": true,
+          "min": null
+        },
+        {
+          "format": "short",
+          "show": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "alertThreshold": true
+      }
+    },
+    {
+      "id": 6,
+      "title": "Most-repeated songs",
+      "type": "bargauge",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT count(\"active_s\") FROM \"hum_events\" WHERE \"song\" != 'unknown' AND $timeFilter GROUP BY \"song\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_song"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "displayName": "${__series.name}",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Minutes per day: humming vs singing",
+      "type": "graph",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"active_s\")/60 FROM \"hum_events\" WHERE (\"kind\"='humming' OR \"kind\"='singing') AND $timeFilter GROUP BY time(1d), \"kind\" fill(0) tz('America/Los_Angeles')",
+          "resultFormat": "time_series",
+          "alias": "$tag_kind"
+        }
+      ],
+      "description": "",
+      "bars": true,
+      "lines": false,
+      "linewidth": 2,
+      "fill": 0,
+      "points": false,
+      "stack": true,
+      "legend": {
+        "show": true
+      },
+      "nullPointMode": "null",
+      "tooltip": {
+        "shared": true,
+        "sort": 0,
+        "value_type": "individual"
+      },
+      "xaxis": {
+        "mode": "time",
+        "show": true
+      },
+      "yaxes": [
+        {
+          "format": "m",
+          "show": true,
+          "min": null
+        },
+        {
+          "format": "short",
+          "show": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "alertThreshold": true
+      }
+    },
+    {
+      "id": 8,
+      "title": "When I sing (minutes per hour)",
+      "type": "graph",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"active_s\")/60 FROM \"hum_events\" WHERE (\"kind\"='humming' OR \"kind\"='singing') AND $timeFilter GROUP BY time(1h) fill(0) tz('America/Los_Angeles')",
+          "resultFormat": "time_series",
+          "alias": "minutes"
+        }
+      ],
+      "description": "",
+      "bars": true,
+      "lines": false,
+      "linewidth": 2,
+      "fill": 0,
+      "points": false,
+      "stack": true,
+      "legend": {
+        "show": true
+      },
+      "nullPointMode": "null",
+      "tooltip": {
+        "shared": true,
+        "sort": 0,
+        "value_type": "individual"
+      },
+      "xaxis": {
+        "mode": "time",
+        "show": true
+      },
+      "yaxes": [
+        {
+          "format": "m",
+          "show": true,
+          "min": null
+        },
+        {
+          "format": "short",
+          "show": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "alertThreshold": true
+      }
+    },
+    {
+      "id": 9,
+      "title": "Session length (minutes)",
+      "type": "graph",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT \"duration_s\"/60 FROM \"hum_sessions\" WHERE $timeFilter",
+          "resultFormat": "time_series",
+          "alias": "session length"
+        }
+      ],
+      "description": "A session = clips less than SESSION_GAP_S apart (default 2 minutes).",
+      "bars": true,
+      "lines": false,
+      "linewidth": 2,
+      "fill": 0,
+      "points": false,
+      "stack": true,
+      "legend": {
+        "show": true
+      },
+      "nullPointMode": "null",
+      "tooltip": {
+        "shared": true,
+        "sort": 0,
+        "value_type": "individual"
+      },
+      "xaxis": {
+        "mode": "time",
+        "show": true
+      },
+      "yaxes": [
+        {
+          "format": "m",
+          "show": true,
+          "min": null
+        },
+        {
+          "format": "short",
+          "show": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "alertThreshold": true
+      }
+    },
+    {
+      "id": 10,
+      "title": "Recent clips",
+      "type": "table",
+      "datasource": "HumDB",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT \"kind\", \"song\", \"artist\", \"song_source\", \"song_confidence\", \"active_s\", \"pitch_median_hz\" FROM \"hum_events\" WHERE $timeFilter ORDER BY time DESC LIMIT 50",
+          "resultFormat": "table",
+          "alias": ""
+        }
+      ],
+      "options": {
+        "showHeader": true
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

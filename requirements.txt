@@ -1,0 +1,10 @@
+numpy
+scipy
+librosa>=0.10
+soundfile
+paho-mqtt
+requests
+python-dotenv
+scikit-learn
+joblib
+spotipy

@@ -1,0 +1,6 @@
+# Extra components, downloaded automatically by idf.py on the first build.
+# ESP-IDF 6 no longer bundles the MQTT client, so it comes from the registry too.
+dependencies:
+  idf: ">=6.0"     # same ESP-IDF version as the labs (6.0.2)
+  espressif/mqtt: "*"
+  espressif/led_strip: ">=2.5.0"
