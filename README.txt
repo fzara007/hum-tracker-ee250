@@ -46,7 +46,8 @@ FILES
   server/config.py                   all settings and thresholds
   tools/send_wav.py                  stream an audio file to the server (simulates the ESP32)
   tools/analyze_clip.py              print features/classification for files (threshold tuning)
-  tools/enroll_song.py               add a hummed reference melody to the local library
+  tools/enroll_song.py               add a hummed reference melody to the local library by hand
+  tools/eval_library.py              measure song-library accuracy and suggest match thresholds
   tools/make_test_audio.py           generate synthetic test clips
   tools/collect.py                   record labeled training clips for the ML classifier
   tools/train_model.py               train + evaluate the classifier, save data/model.joblib
@@ -136,7 +137,10 @@ Assumes the InfluxDB 1.x (HTTPS + login), Telegraf and Grafana setup from the TI
      For humming/singing clips, the server asks Spotify what was playing during the
      clip; if something was, the clip gets that song (song_source = spotify). Works for
      any language (e.g. K-pop), since no audio recognition is involved.
-     Order of song identification: Spotify -> ACRCloud -> local melody library.
+     Order of song identification: Spotify -> local melody library -> ACRCloud.
+     Tie-breaker: if the ML model says speech/noise but the rules say humming/singing
+     and Spotify was playing during the clip, it counts as a sing-along (classifier tag
+     "spotify"). Music from a speaker often makes the model hear "speech".
      a. https://developer.spotify.com/dashboard -> Create app.
         Redirect URI: http://127.0.0.1:8888/callback   (Spotify rejects "localhost")
         API: Web API.
@@ -145,6 +149,20 @@ Assumes the InfluxDB 1.x (HTTPS + login), Telegraf and Grafana setup from the TI
         Log in in the browser that opens. The token is saved to data/.spotify_token
         (private; the server refreshes it). Running it again shows what's playing.
      d. Restart the server; it prints "Spotify sing-along: on".
+
+11. Self-filling song library (local melody matching)
+     Every Spotify sing-along teaches the server that song: the clip's pitch contour
+     (melody only, no audio, a few KB) is saved to data/library/ under that song,
+     up to 8 takes per song (oldest replaced). When Spotify is idle, a hummed/sung
+     clip is matched against the library: key-shifted subsequence DTW on the pitch
+     contour, nearest song wins if its melody error < DTW_MAX_COST and it beats the
+     runner-up by DTW_MIN_MARGIN (otherwise "unknown").
+     Song identification order: Spotify -> local library -> ACRCloud -> unknown.
+     Check accuracy once a few songs have 2+ takes:
+       python tools/eval_library.py
+     (leave-one-out test on known songs + "song not in library" test; suggests
+     DTW_MAX_COST / DTW_MIN_MARGIN; report in data/library_report.txt)
+     Add a song by hand (no Spotify):  python tools/enroll_song.py clip.wav --title ... --artist ...
 
 ML CLASSIFIER (humming / singing / speech / noise)
 --------------------------------------------------

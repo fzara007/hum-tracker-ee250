@@ -4,23 +4,21 @@ doesn't find a match). Record yourself humming the song's main melody for
 
     python tools/enroll_song.py hum_reference.wav --title "Bohemian Rhapsody" --artist "Queen"
 
-Enrolling 2-3 recordings of the same song (different takes) improves matching.
+Enrolling 2-3 takes of the same song improves matching. Sing-alongs that Spotify
+identifies are added automatically (server/main.py), so this is only needed for
+songs you don't play on Spotify.
 
 AI disclosure: drafted with assistance from Claude (Anthropic); reviewed and
 modified by the team.
 """
 import argparse
-import json
-import re
 import sys
 from pathlib import Path
 
-import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from server import config as C  # noqa: E402
 from server.processing import load_audio, extract_features  # noqa: E402
-from server.song_id import normalize_contour  # noqa: E402
+from server.song_id import add_take  # noqa: E402
 
 
 def main():
@@ -33,19 +31,9 @@ def main():
     feats, contour = extract_features(load_audio(args.audio))
     if len(contour) < 50:
         sys.exit(f"Only {len(contour)} pitched frames found; record a longer/clearer hum.")
-
-    C.LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
-    index_path = C.LIBRARY_DIR / "index.json"
-    index = json.loads(index_path.read_text()) if index_path.exists() else {}
-    base = re.sub(r"[^a-z0-9]+", "-", args.title.lower()).strip("-") or "song"
-    slug, n = base, 2
-    while slug in index:            # allow several takes of the same song
-        slug, n = f"{base}-{n}", n + 1
-    np.save(C.LIBRARY_DIR / f"{slug}.npy", normalize_contour(contour))
-    index[slug] = {"title": args.title, "artist": args.artist}
-    index_path.write_text(json.dumps(index, indent=2))
-    print(f"Enrolled '{args.title}' as {slug} ({len(contour)} pitched frames, "
-          f"median pitch {feats['pitch_median_hz']} Hz)")
+    n = add_take(args.title, args.artist, contour, source="manual")
+    print(f"Enrolled '{args.title}' ({len(contour)} pitched frames, median pitch "
+          f"{feats['pitch_median_hz']} Hz). {n} take(s) of this song in the library.")
 
 
 if __name__ == "__main__":

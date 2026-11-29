@@ -15,6 +15,7 @@ import io
 import hashlib
 import hmac
 import json
+import re
 import time
 
 import numpy as np
@@ -115,17 +116,64 @@ def normalize_contour(contour):
     return c - np.median(c)
 
 
+def _song_key(title, artist):
+    return f"{title} \u2014 {artist}".lower().strip()
+
+
+_LIB_CACHE = {"mtime": None, "takes": []}
+
+
 def load_library():
+    """All saved takes as a list of (info, contour). Cached; reloads when index.json changes."""
     index_path = C.LIBRARY_DIR / "index.json"
     if not index_path.exists():
         return []
-    index = json.loads(index_path.read_text())
-    lib = []
-    for slug, info in index.items():
-        p = C.LIBRARY_DIR / f"{slug}.npy"
-        if p.exists():
-            lib.append((info, np.load(p)))
-    return lib
+    mtime = index_path.stat().st_mtime
+    if _LIB_CACHE["mtime"] != mtime:
+        index = json.loads(index_path.read_text())
+        takes = []
+        for take_id, info in index.items():
+            p = C.LIBRARY_DIR / f"{take_id}.npy"
+            if p.exists():
+                info = dict(info, take_id=take_id)
+                info.setdefault("song_key", _song_key(info["title"], info.get("artist", "unknown")))
+                takes.append((info, np.load(p)))
+        _LIB_CACHE.update(mtime=mtime, takes=takes)
+    return _LIB_CACHE["takes"]
+
+
+def add_take(title, artist, contour, source):
+    """Save one take (pitch contour only, ~1-2 KB) of a song to the library.
+
+    Keeps at most LIB_MAX_TAKES_PER_SONG per song; the oldest takes are dropped.
+    Returns the number of takes now stored for that song.
+    """
+    C.LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
+    index_path = C.LIBRARY_DIR / "index.json"
+    index = json.loads(index_path.read_text()) if index_path.exists() else {}
+    key = _song_key(title, artist)
+    base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "song"
+    take_id = f"{base}-{int(time.time() * 1000)}"
+    np.save(C.LIBRARY_DIR / f"{take_id}.npy", normalize_contour(contour))
+    index[take_id] = {"title": title, "artist": artist, "song_key": key,
+                      "source": source, "added": int(time.time())}
+
+    same = sorted((t for t, i in index.items() if i.get("song_key", _song_key(i["title"], i.get("artist", "unknown"))) == key),
+                  key=lambda t: index[t].get("added", 0))
+    for old in same[:-C.LIB_MAX_TAKES_PER_SONG]:
+        (C.LIBRARY_DIR / f"{old}.npy").unlink(missing_ok=True)
+        del index[old]
+
+    tmp = index_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(index, indent=1))
+    tmp.replace(index_path)                     # atomic: a reader never sees half a file
+    return min(len(same), C.LIB_MAX_TAKES_PER_SONG)
+
+
+def good_for_library(feats, contour):
+    """Only save clean takes: mostly pitched and enough melody to be useful."""
+    melody_s = len(contour) * C.HOP / C.SR
+    return feats["voiced_ratio"] >= C.LIB_MIN_VOICED_RATIO and melody_s >= C.LIB_MIN_MELODY_S
 
 
 def dtw_cost(query, reference, shifts=np.arange(-6, 6.5, 0.5)):
@@ -147,25 +195,52 @@ def dtw_cost(query, reference, shifts=np.arange(-6, 6.5, 0.5)):
     return best
 
 
-def match_local(contour):
-    query = normalize_contour(contour)
-    best_info, best_cost = None, float("inf")
-    for info, ref in load_library():
+def song_costs(query, takes):
+    """Best (lowest) DTW cost per song over its takes: {song_key: (cost, info)}."""
+    best = {}
+    for info, ref in takes:
         c = dtw_cost(query, ref)
-        if c < best_cost:
-            best_info, best_cost = info, c
-    if best_info is None or best_cost > C.DTW_MAX_COST:
+        k = info["song_key"]
+        if k not in best or c < best[k][0]:
+            best[k] = (c, info)
+    return best
+
+
+def decide(costs):
+    """Nearest-neighbour decision with a rejection rule.
+
+    Accept the closest song only if (a) its melody error is below DTW_MAX_COST and
+    (b) it beats the runner-up song by at least DTW_MIN_MARGIN. Otherwise "unknown",
+    so humming a song that isn't in the library doesn't get forced onto one that is.
+    Returns (info, cost, margin) or None.
+    """
+    if not costs:
         return None
-    return {"song": best_info["title"], "artist": best_info.get("artist", "unknown"),
-            "song_source": "local", "song_confidence": round(1 - best_cost / (2 * C.DTW_MAX_COST), 3)}
+    ranked = sorted(costs.values(), key=lambda t: t[0])
+    best_cost, info = ranked[0]
+    margin = ranked[1][0] - best_cost if len(ranked) > 1 else float("inf")
+    if best_cost > C.DTW_MAX_COST or margin < C.DTW_MIN_MARGIN:
+        return None
+    return info, best_cost, margin
+
+
+def match_local(contour):
+    result = decide(song_costs(normalize_contour(contour), load_library()))
+    if result is None:
+        return None
+    info, cost, margin = result
+    return {"song": info["title"], "artist": info.get("artist", "unknown"),
+            "song_source": "local", "song_confidence": round(max(0.0, 1 - cost / (2 * C.DTW_MAX_COST)), 3)}
 
 
 def identify_song(wav_path, contour, sample=None):
-    """ACRCloud first (sending `sample` bytes if given, else the file), then local DTW."""
+    """Local melody library first (fast, knows your songs, any language), then ACRCloud."""
+    res = match_local(contour)
+    if res:
+        return res
     if acr_configured():
         res = acr_identify(sample if sample is not None else wav_path)
         if res:
             res.pop("acr_type", None)
             return res
-    res = match_local(contour)
-    return res or dict(UNKNOWN)
+    return dict(UNKNOWN)

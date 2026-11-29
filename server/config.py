@@ -88,6 +88,13 @@ SING_BURST_RATE = _float("SING_BURST_RATE", 0.8)      # consonant bursts per sec
 
 # ---- Local melody matching ----
 DTW_MAX_COST = _float("DTW_MAX_COST", 0.7)            # average semitone error allowed for a match
+DTW_MIN_MARGIN = _float("DTW_MIN_MARGIN", 0.15)        # best song must beat the runner-up by this much
+
+# ---- Self-filling song library (sing-alongs identified by Spotify) ----
+LIB_AUTO_ENROLL = _bool("LIB_AUTO_ENROLL", True)       # save the melody of every Spotify sing-along
+LIB_MAX_TAKES_PER_SONG = int(_env("LIB_MAX_TAKES_PER_SONG", 8))
+LIB_MIN_VOICED_RATIO = _float("LIB_MIN_VOICED_RATIO", 0.80)  # only clean, mostly-pitched takes ...
+LIB_MIN_MELODY_S = _float("LIB_MIN_MELODY_S", 3.0)           # ... with at least this much melody
 
 # ---- Sessions ----
 SESSION_GAP_S = _float("SESSION_GAP_S", 120)          # silence longer than this ends a session

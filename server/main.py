@@ -23,7 +23,8 @@ from .model import TrainedClassifier
 from .spotify_link import SpotifyLink
 from .publisher import Publisher
 from .receiver import ClipServer
-from .song_id import identify_song, UNKNOWN, acr_configured, acr_identify, section_wav_bytes
+from .song_id import (identify_song, UNKNOWN, acr_configured, acr_identify, section_wav_bytes,
+                      add_take, good_for_library)
 
 MUSICAL = ("humming", "singing")
 MODEL = None   # TrainedClassifier, loaded in main()
@@ -79,14 +80,20 @@ def process_clip(item, pub, sessions):
         kind, confidence = MODEL.predict(y, feats)
         classifier = "model"
     song = dict(UNKNOWN)
-    if kind in MUSICAL:
-        # 1) Sing-along: was Spotify playing something while this clip was recorded?
-        playing = SPOTIFY.song_during(item["start_ts"], item["start_ts"] + item["seconds"]) if SPOTIFY else None
-        # 2) otherwise ACRCloud, then the local melody library
-        song = playing or identify_song(path, contour, section_wav_bytes(y, feats))
-    elif rule_kind in MUSICAL and C.ACR_TIEBREAK and acr_configured():
-        # Tie-breaker: the model says speech/noise but the rules say music. Ask ACRCloud;
-        # a confident song match promotes the clip to music. No match changes nothing.
+    # "Disputed": the model says speech/noise but the hand-tuned rules say humming/singing.
+    disputed = kind not in MUSICAL and rule_kind in MUSICAL
+
+    # Sing-along: was Spotify playing something while this clip was recorded?
+    playing = None
+    if SPOTIFY and (kind in MUSICAL or disputed):
+        playing = SPOTIFY.song_during(item["start_ts"], item["start_ts"] + item["seconds"])
+
+    if disputed and playing:
+        # Tie-breaker 1 (Spotify): rules hear music AND a song was playing -> you were
+        # singing along; music from the speaker often makes the model think "speech".
+        kind, classifier = rule_kind, "spotify"
+    elif disputed and C.ACR_TIEBREAK and acr_configured():
+        # Tie-breaker 2 (ACRCloud): a confident song match promotes the clip to music.
         res = acr_identify(section_wav_bytes(y, feats))
         if res and res["song_confidence"] >= C.ACR_TIEBREAK_MIN_SCORE:
             res.pop("acr_type", None)
@@ -94,6 +101,15 @@ def process_clip(item, pub, sessions):
         else:
             print(f"[acr] tie-breaker: no confident match "
                   f"({res['song_confidence'] if res else 'none'}), keeping '{kind}'")
+
+    if kind in MUSICAL and song["song"] == "unknown":
+        # Song ID order: Spotify sing-along -> local melody library -> ACRCloud
+        song = playing or identify_song(path, contour, section_wav_bytes(y, feats))
+        # Self-filling library: a Spotify sing-along tells us which song this melody
+        # is, so save it. Later, with Spotify idle, the local matcher can recognize it.
+        if playing and C.LIB_AUTO_ENROLL and good_for_library(feats, contour):
+            n = add_take(playing["song"], playing["artist"], contour, source="spotify")
+            print(f"[library] saved take {n}/{C.LIB_MAX_TAKES_PER_SONG} of '{playing['song']}'")
 
     event = {"ts": int(item["start_ts"] * 1000), "device": item["device"], "kind": kind,
              "classifier": classifier, "kind_confidence": round(confidence, 3),
@@ -107,7 +123,9 @@ def process_clip(item, pub, sessions):
     part = (f" [music at {feats['segment_start_s']}-{feats['segment_start_s'] + feats['segment_s']:.1f}s of {feats['duration_s']}s]"
             if feats["segment_s"] < feats["duration_s"] - 0.5 else "")
     via = {"model": f" (model {confidence:.0%}, rules said {rule_kind})",
-           "api": f" (model said speech/noise; rules said {rule_kind}; ACRCloud match settled it)"}.get(classifier, "")
+           "api": f" (model said speech/noise; rules said {rule_kind}; ACRCloud match settled it)",
+           "spotify": f" (model said speech/noise; rules said {rule_kind}; Spotify was playing, so sing-along)",
+           }.get(classifier, "")
     print(f"[proc] {path.name}: {kind:8s}{via}{part} song={song['song']!r} ({song['song_source']}) "
           f"voiced={feats['voiced_ratio']} notes={feats['note_coverage']} "
           f"formant={feats['formant_ratio']} hf={feats['hf_ratio']} bursts/s={feats['burst_rate']} [{time.time() - t0:.1f}s]")
