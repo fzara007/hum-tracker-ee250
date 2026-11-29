@@ -55,6 +55,7 @@ FILES
   tools/spotify_login.py             one-time Spotify login for sing-along detection
   server/spotify_link.py             asks Spotify what was playing during a clip
   server/model.py                    ML classifier (random forest on audio features + MFCCs)
+  server/training.py                 training, safety check, background retraining
   telegraf/hum.conf                  Telegraf: MQTT -> InfluxDB
   mosquitto/hum.conf                 Mosquitto listener open to the LAN
   grafana/hum_dashboard.json         Grafana dashboard (import it)
@@ -185,6 +186,18 @@ Features: the rule measurements (pitched share, held notes, 1-3 kHz formant ener
 3. Restart the server. It prints "Classifier: trained model (...)". Each event records
    kind (model), kind_confidence, and rule_kind (what the rules would have said).
    Set USE_MODEL=false in .env to go back to the rules.
+   Division of labor: the model decides music vs. not-music; when the model and the
+   rules both say music, the rules decide humming vs. singing (their 1-3 kHz formant
+   measure held up better in background noise). HUM_SING_FROM_RULES=false disables.
+4. Continuous learning (automatic): every clip that Spotify (sing-along) or ACRCloud
+   (song match) confirms as music is saved as an extra training example in
+   data/auto_train.jsonl (35 feature numbers, no audio; humming vs. singing label from
+   the rules). After every RETRAIN_EVERY (25) new ones, the server retrains in the
+   background and swaps in the new model. Safety check: using cross-validation on the
+   HAND-LABELED clips only, the confirmed clips are used only if they don't lower
+   accuracy there (otherwise the hand-labeled-only model is kept). Confirmed clips
+   count half as much as hand-labeled ones (AUTO_SAMPLE_WEIGHT). AUTO_TRAIN=false
+   turns it off; python tools/train_model.py --no-auto trains without them.
 
 TUNING (do this with real recordings)
 -------------------------------------

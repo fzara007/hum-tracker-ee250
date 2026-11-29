@@ -16,3 +16,5 @@ data/model.joblib
 data/collect_label.txt
 data/acr_probe.csv
 data/library/
+data/auto_train.jsonl
+data/train_features.json

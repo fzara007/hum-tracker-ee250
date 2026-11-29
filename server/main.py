@@ -19,7 +19,8 @@ import time
 
 from . import config as C
 from .processing import load_audio, analyze_clip
-from .model import TrainedClassifier
+from .model import TrainedClassifier, feature_vector
+from .training import save_auto_example, maybe_retrain_in_background
 from .spotify_link import SpotifyLink
 from .publisher import Publisher
 from .receiver import ClipServer
@@ -70,15 +71,32 @@ class SessionTracker:
         print(f"[session] closed: {msg}")
 
 
+def reload_model():
+    """Swap in the freshly trained model (called from the background retrain thread)."""
+    global MODEL
+    try:
+        MODEL = TrainedClassifier.load()
+        print(f"[retrain] server now using model trained on {MODEL.n_train} hand-labeled"
+              f" + {MODEL.n_auto} confirmed clips")
+    except Exception as e:
+        print(f"[retrain] reload failed, keeping previous model: {e}")
+
+
 def process_clip(item, pub, sessions):
     path = item["path"]
     t0 = time.time()
     y = load_audio(path)
     rule_kind, feats, contour = analyze_clip(y)
     kind, classifier, confidence = rule_kind, "rules", 1.0
+    model_kind = None
     if MODEL is not None:
         kind, confidence = MODEL.predict(y, feats)
-        classifier = "model"
+        classifier, model_kind = "model", kind
+        # Split the job: the model decides music vs. not-music (where it's strongest);
+        # if both agree it's music, the rules decide humming vs. singing, because their
+        # 1-3 kHz formant measure holds up better in noise than the model's learned sense.
+        if C.HUM_SING_FROM_RULES and kind in MUSICAL and rule_kind in MUSICAL:
+            kind = rule_kind
     song = dict(UNKNOWN)
     # "Disputed": the model says speech/noise but the hand-tuned rules say humming/singing.
     disputed = kind not in MUSICAL and rule_kind in MUSICAL
@@ -111,9 +129,17 @@ def process_clip(item, pub, sessions):
             n = add_take(playing["song"], playing["artist"], contour, source="spotify")
             print(f"[library] saved take {n}/{C.LIB_MAX_TAKES_PER_SONG} of '{playing['song']}'")
 
+    # Continuous learning: clips confirmed as music by an outside source (Spotify
+    # sing-along or an ACRCloud match) become extra training examples (features only).
+    # Humming vs. singing comes from the rules (Spotify can't tell them apart).
+    if C.AUTO_TRAIN and kind in MUSICAL and song["song_source"] in ("spotify", "acrcloud"):
+        label = rule_kind if rule_kind in MUSICAL else kind
+        save_auto_example(label, song["song_source"], feature_vector(y, feats))
+        maybe_retrain_in_background(MODEL, reload_model)
+
     event = {"ts": int(item["start_ts"] * 1000), "device": item["device"], "kind": kind,
              "classifier": classifier, "kind_confidence": round(confidence, 3),
-             "rule_kind": rule_kind, **song, **feats}
+             "rule_kind": rule_kind, "model_kind": model_kind or "none", **song, **feats}
     pub.publish(C.TOPIC_EVENTS, event)
     with open(C.EVENTS_LOG, "a") as f:
         f.write(json.dumps(event) + "\n")
@@ -122,7 +148,9 @@ def process_clip(item, pub, sessions):
 
     part = (f" [music at {feats['segment_start_s']}-{feats['segment_start_s'] + feats['segment_s']:.1f}s of {feats['duration_s']}s]"
             if feats["segment_s"] < feats["duration_s"] - 0.5 else "")
-    via = {"model": f" (model {confidence:.0%}, rules said {rule_kind})",
+    via = {"model": (f" (model: music {confidence:.0%}; rules: {rule_kind})"
+                     if model_kind in MUSICAL and rule_kind in MUSICAL and C.HUM_SING_FROM_RULES
+                     else f" (model {confidence:.0%}, rules said {rule_kind})"),
            "api": f" (model said speech/noise; rules said {rule_kind}; ACRCloud match settled it)",
            "spotify": f" (model said speech/noise; rules said {rule_kind}; Spotify was playing, so sing-along)",
            }.get(classifier, "")
@@ -182,7 +210,8 @@ def main():
         MODEL = TrainedClassifier.load()
     except Exception as e:   # e.g. trained with an older feature set
         print(f"Model not used: {e}")
-    print(f"Classifier: trained model ({MODEL.n_train} clips, CV accuracy {MODEL.cv_accuracy:.0%})" if MODEL
+    print(f"Classifier: trained model ({MODEL.n_train} hand-labeled + {MODEL.n_auto} confirmed clips, "
+          f"CV accuracy {MODEL.cv_accuracy:.0%}; retrains every {C.RETRAIN_EVERY} new confirmed clips)" if MODEL
           else "Classifier: hand-tuned rules (no model; train one with tools/train_model.py)")
     print(f"Clips are saved to {C.CLIPS_DIR}" if C.KEEP_AUDIO else "Clips are deleted after processing (KEEP_AUDIO=false)")
     print(f"Listening for ESP32 audio on {C.AUDIO_HOST}:{C.AUDIO_PORT}; "

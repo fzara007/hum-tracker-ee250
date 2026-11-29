@@ -65,6 +65,11 @@ COLLECT_LABEL_FILE = DATA_DIR / "collect_label.txt"  # while this exists, every 
 SPOTIFY_TOKEN_FILE = DATA_DIR / ".spotify_token"     # private: Spotify login token
 MODEL_PATH = DATA_DIR / "model.joblib"           # written by tools/train_model.py
 USE_MODEL = _bool("USE_MODEL", True)             # use the trained model if it exists (else the rules)
+HUM_SING_FROM_RULES = _bool("HUM_SING_FROM_RULES", True)  # model: music or not; rules: humming vs singing
+AUTO_TRAIN = _bool("AUTO_TRAIN", True)           # learn from clips Spotify/ACRCloud confirmed as music
+AUTO_TRAIN_FILE = DATA_DIR / "auto_train.jsonl"  # their feature vectors (no audio)
+RETRAIN_EVERY = int(_env("RETRAIN_EVERY", 25))   # retrain in the background after this many new ones
+AUTO_SAMPLE_WEIGHT = _float("AUTO_SAMPLE_WEIGHT", 0.5)  # auto labels count half as much as hand labels
 MAX_CLIP_SECONDS = 30
 
 # ---- Signal processing ----

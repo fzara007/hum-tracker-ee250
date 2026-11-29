@@ -54,6 +54,8 @@ class TrainedClassifier:
     def __init__(self, bundle):
         self.pipeline = bundle["pipeline"]
         self.n_train = bundle.get("n_train", 0)
+        self.n_auto = bundle.get("n_auto", 0)            # confirmed clips used in training
+        self.n_auto_seen = bundle.get("n_auto_seen", 0)  # confirmed clips existing at last retrain
         self.cv_accuracy = bundle.get("cv_accuracy")
         if bundle.get("feature_names") != feature_names():
             raise ValueError("model was trained with different features; retrain it")

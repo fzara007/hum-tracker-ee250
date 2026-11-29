@@ -1,9 +1,11 @@
 """Train and evaluate the humming/singing/speech/noise classifier.
 
-Reads the labeled clips in data/train/<label>/*.wav (collected with tools/collect.py),
-extracts features (server/model.py), and:
-  1. evaluates a random forest with stratified k-fold cross-validation, i.e. every
-     clip is predicted by a model that never saw it during training,
+Reads the labeled clips in data/train/<label>/*.wav (collected with tools/collect.py)
+plus the clips Spotify/ACRCloud confirmed as music (data/auto_train.jsonl, collected
+automatically by the server), and (see server/training.py):
+  1. evaluates a random forest with stratified k-fold cross-validation on the
+     hand-labeled clips, with and without the confirmed clips, and only uses the
+     confirmed clips if they don't lower that accuracy,
   2. evaluates the hand-tuned rules on the same clips for comparison,
   3. prints accuracy, a confusion matrix and the most important features,
   4. trains on all clips and saves data/model.joblib (the server loads it on start),
@@ -23,8 +25,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from server import config as C  # noqa: E402
-from server.model import LABELS, feature_names, feature_vector  # noqa: E402
-from server.processing import analyze_clip, load_audio  # noqa: E402
+from server.model import LABELS, feature_names  # noqa: E402
+from server.training import train  # noqa: E402
 
 warnings.filterwarnings("ignore")
 
@@ -39,49 +41,38 @@ def confusion(y_true, y_pred, labels):
 
 
 def main():
-    from sklearn.ensemble import RandomForestClassifier
-    from sklearn.model_selection import StratifiedKFold, cross_val_predict
-    from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import StandardScaler
-    import joblib
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--no-auto", action="store_true", help="ignore the Spotify/ACRCloud-confirmed clips")
+    args = ap.parse_args()
 
-    X, y, rules, files = [], [], [], []
-    for label in LABELS:
-        for wav in sorted((C.TRAIN_DIR / label).glob("*.wav")):
-            audio = load_audio(wav)
-            rule_kind, feats, _ = analyze_clip(audio)
-            X.append(feature_vector(audio, feats))
-            y.append(label)
-            rules.append(rule_kind)
-            files.append(wav.name)
-            print(f"\r  extracted features from {len(X)} clips", end="", flush=True)
-    print()
+    try:
+        r = train(use_auto=not args.no_auto, progress=True)
+    except ValueError as e:
+        sys.exit(f"{e}. Collect more with tools/collect.py.")
+    y, pred, rules, files = r["y"], r["pred"], r["rules"], r["files"]
     present = [l for l in LABELS if l in y]
-    counts = {l: y.count(l) for l in present}
-    if len(present) < 2 or min(counts.values()) < 3:
-        sys.exit(f"Need at least 2 labels with >= 3 clips each; have {counts}. Collect more with tools/collect.py.")
-    X = np.array(X)
-
-    pipeline = make_pipeline(StandardScaler(), RandomForestClassifier(
-        n_estimators=300, class_weight="balanced", min_samples_leaf=2, random_state=0))
-    folds = min(5, min(counts.values()))
-    cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=0)
-    pred = list(cross_val_predict(pipeline, X, y, cv=cv))
-
+    music = lambda k: k in ("humming", "singing")
     acc = np.mean([a == b for a, b in zip(y, pred)])
     rule_acc = np.mean([a == b for a, b in zip(y, rules)])
-    music = lambda k: k in ("humming", "singing")
     music_acc = np.mean([music(a) == music(b) for a, b in zip(y, pred)])
     rule_music_acc = np.mean([music(a) == music(b) for a, b in zip(y, rules)])
+    top = sorted(zip(feature_names(), r["model"][-1].feature_importances_), key=lambda t: -t[1])[:8]
 
-    pipeline.fit(X, y)
-    importances = pipeline[-1].feature_importances_
-    top = sorted(zip(feature_names(), importances), key=lambda t: -t[1])[:8]
-
+    if r["n_auto"] == 0:
+        auto_line = "Confirmed (Spotify/ACRCloud) clips: none yet"
+    elif r["used_auto"]:
+        auto_line = (f"Confirmed clips: {r['n_auto']} USED (accuracy on hand-labeled clips "
+                     f"{r['acc_base']:.1%} without -> {r['acc_auto']:.1%} with them)")
+    else:
+        auto_line = (f"Confirmed clips: {r['n_auto']} NOT used (they'd lower accuracy on hand-labeled "
+                     f"clips: {r['acc_base']:.1%} -> {r['acc_auto']:.1%})")
     report = [
-        f"Trained {time.strftime('%Y-%m-%d %H:%M')} on {len(y)} clips: {counts}",
+        f"Trained {time.strftime('%Y-%m-%d %H:%M')} on {len(y)} hand-labeled clips: {r['counts']}",
+        auto_line,
         "",
-        f"{folds}-fold cross-validated accuracy (each clip predicted by a model that didn't train on it):",
+        f"{r['folds']}-fold cross-validated accuracy on the hand-labeled clips (each clip predicted by a",
+        "model that didn't train on it):",
         f"  random forest:     {acc:6.1%}   (music vs. not-music: {music_acc:.1%})",
         f"  hand-tuned rules:  {rule_acc:6.1%}   (music vs. not-music: {rule_music_acc:.1%})",
         "",
@@ -99,9 +90,6 @@ def main():
     ]
     text = "\n".join(report)
     print(text)
-
-    joblib.dump({"pipeline": pipeline, "feature_names": feature_names(), "n_train": len(y),
-                 "cv_accuracy": float(acc), "counts": counts}, C.MODEL_PATH)
     (C.DATA_DIR / "model_report.txt").write_text(text + "\n")
     print(f"\nSaved {C.MODEL_PATH} and data/model_report.txt. Restart the server to use the model.")
 

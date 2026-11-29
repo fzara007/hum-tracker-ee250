@@ -2,7 +2,7 @@
   "title": "Hum Tracker",
   "uid": "hum-tracker",
   "schemaVersion": 27,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "refresh": "5s",
   "time": {
@@ -292,8 +292,8 @@
     },
     {
       "id": 6,
-      "title": "Most-repeated songs",
-      "type": "bargauge",
+      "title": "Top 5 songs (minutes sung)",
+      "type": "table",
       "datasource": "HumDB",
       "gridPos": {
         "x": 12,
@@ -301,44 +301,87 @@
         "w": 12,
         "h": 8
       },
+      "description": "Total humming/singing time per identified song in the selected time range, top 5. Uses an InfluxQL subquery: sum per song, then TOP(\u2026, 5).",
       "targets": [
         {
           "refId": "A",
           "rawQuery": true,
-          "query": "SELECT count(\"active_s\") FROM \"hum_events\" WHERE \"song\" != 'unknown' AND $timeFilter GROUP BY \"song\"",
-          "resultFormat": "time_series",
-          "alias": "$tag_song"
+          "resultFormat": "table",
+          "query": "SELECT top(\"minutes\", \"song\", 5) AS \"minutes\" FROM (SELECT sum(\"active_s\") / 60 AS \"minutes\" FROM \"hum_events\" WHERE $timeFilter AND \"song\" != 'unknown' AND (\"kind\" = 'humming' OR \"kind\" = 'singing') GROUP BY \"song\")"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "song": 0,
+              "minutes": 1
+            },
+            "renameByName": {
+              "song": "Song",
+              "minutes": "Minutes"
+            }
+          }
         }
       ],
       "options": {
-        "reduceOptions": {
-          "calcs": [
-            "sum"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Minutes",
+            "desc": true
+          }
+        ]
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "min": 0,
-          "displayName": "${__series.name}",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
+          "custom": {
+            "align": "auto",
+            "displayMode": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Minutes"
+            },
+            "properties": [
               {
-                "color": "green",
-                "value": null
+                "id": "custom.displayMode",
+                "value": "gradient-gauge"
+              },
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    }
+                  ]
+                }
               }
             ]
           }
-        },
-        "overrides": []
+        ]
       }
     },
     {
